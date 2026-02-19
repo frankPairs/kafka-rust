@@ -3,6 +3,7 @@ use std::{
     arch::x86_64::_mm_shrdi_epi64,
     io::{Read, Write},
     net::TcpListener,
+    thread,
 };
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
@@ -158,28 +159,30 @@ fn main() -> anyhow::Result<()> {
 
     for stream in listener.incoming() {
         match stream {
-            Ok(mut stream) => loop {
-                let mut buf = [0; 1024];
+            Ok(mut stream) => {
+                thread::spawn(move || loop {
+                    let mut buf = [0; 1024];
 
-                println!("Reading stream...");
+                    println!("Reading stream...");
 
-                loop {
-                    match stream.read(&mut buf) {
-                        Ok(_) => {
-                            println!("Reading stream completed");
-                            break;
-                        }
-                        Err(err) => {
-                            return Err(anyhow::anyhow!("ERROR: {}", err));
+                    loop {
+                        match stream.read(&mut buf) {
+                            Ok(_) => {
+                                println!("Reading stream completed");
+                                break;
+                            }
+                            Err(err) => {
+                                panic!("ERROR: {}", err);
+                            }
                         }
                     }
-                }
 
-                let req = Message::decode(&buf);
-                let res = Message::encode(&req);
+                    let req = Message::decode(&buf);
+                    let res = Message::encode(&req);
 
-                stream.write_all(&res)?;
-            },
+                    stream.write_all(&res).unwrap();
+                });
+            }
             Err(e) => {
                 return Err(anyhow::anyhow!("error: {}", e));
             }
