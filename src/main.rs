@@ -73,8 +73,6 @@ fn main() -> anyhow::Result<()> {
                     }
                 }
 
-                println!("Complete.");
-
                 let req = Message::decode(&buf);
                 let res = Message::encode(&req);
 
