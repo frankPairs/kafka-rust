@@ -130,7 +130,6 @@ impl Message {
         msg_bytes.put(header_bytes);
         msg_bytes.put(body_bytes);
 
-        println!("msg_bytes = {:#02x}", msg_bytes);
         msg_bytes
     }
 
@@ -159,7 +158,7 @@ fn main() -> anyhow::Result<()> {
 
     for stream in listener.incoming() {
         match stream {
-            Ok(mut stream) => {
+            Ok(mut stream) => loop {
                 let mut buf = [0; 1024];
 
                 println!("Reading stream...");
@@ -180,7 +179,7 @@ fn main() -> anyhow::Result<()> {
                 let res = Message::encode(&req);
 
                 stream.write_all(&res)?;
-            }
+            },
             Err(e) => {
                 return Err(anyhow::anyhow!("error: {}", e));
             }
