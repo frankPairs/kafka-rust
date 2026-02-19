@@ -50,18 +50,24 @@ impl Api {
             } => {
                 msg_bytes.put_i16(error_code.code());
 
-                if !api_keys.is_empty() {
-                    // First we add the length of the array
-                    msg_bytes.put_u8(api_keys.len() as u8);
+                // First we add the length of the array
+                msg_bytes.put_u8((api_keys.len() + 1) as u8);
 
+                if !api_keys.is_empty() {
                     for api_key in api_keys {
                         msg_bytes.put_i16(api_key.key);
                         msg_bytes.put_i16(api_key.min_version);
                         msg_bytes.put_i16(api_key.max_version);
                     }
+
+                    // Add tag buffer
+                    msg_bytes.put_u8(0);
                 }
 
                 msg_bytes.put_i32(throttle_time_ms);
+
+                // Add tag buffer
+                msg_bytes.put_u8(0);
             }
         };
 
@@ -124,6 +130,7 @@ impl Message {
         msg_bytes.put(header_bytes);
         msg_bytes.put(body_bytes);
 
+        println!("msg_bytes = {:#02x}", msg_bytes);
         msg_bytes
     }
 
