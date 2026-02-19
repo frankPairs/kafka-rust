@@ -1,22 +1,58 @@
 #![allow(unused_imports)]
 use std::{
+    arch::x86_64::_mm_shrdi_epi64,
     io::{Read, Write},
     net::TcpListener,
 };
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Header {
     request_api_key: i16,
     request_api_version: i16,
     correlation_id: i32,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Message {
     message_size: i32,
     header: Header,
+    body: Option<Api>,
+}
+
+#[derive(Debug)]
+enum ApiError {
+    UnsupportedVersion,
+    None,
+}
+
+impl ApiError {
+    fn code(&self) -> i16 {
+        match self {
+            ApiError::None => 0,
+            ApiError::UnsupportedVersion => 35,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum Api {
+    ApiVersions { error_code: ApiError },
+}
+
+impl Api {
+    fn encode(self) -> BytesMut {
+        let mut msg_bytes = BytesMut::new();
+
+        match self {
+            Api::ApiVersions { error_code } => {
+                msg_bytes.put_i16(error_code.code());
+            }
+        };
+
+        msg_bytes
+    }
 }
 
 impl Message {
@@ -28,6 +64,20 @@ impl Message {
 
         // header
         msg_bytes.put_i32(req.header.correlation_id);
+
+        let api_error =
+            if req.header.request_api_version >= 0 && req.header.request_api_version <= 4 {
+                ApiError::None
+            } else {
+                ApiError::UnsupportedVersion
+            };
+
+        let body = Api::ApiVersions {
+            error_code: api_error,
+        }
+        .encode();
+
+        msg_bytes.put(body);
 
         msg_bytes
     }
@@ -47,6 +97,7 @@ impl Message {
                 request_api_version,
                 correlation_id,
             },
+            body: None,
         }
     }
 }
