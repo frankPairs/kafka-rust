@@ -8,20 +8,6 @@ use std::{
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 #[derive(Debug)]
-struct Header {
-    request_api_key: i16,
-    request_api_version: i16,
-    correlation_id: i32,
-}
-
-#[derive(Debug)]
-struct Message {
-    message_size: i32,
-    header: Header,
-    body: Option<Api>,
-}
-
-#[derive(Debug)]
 enum ApiError {
     UnsupportedVersion,
     None,
@@ -37,8 +23,19 @@ impl ApiError {
 }
 
 #[derive(Debug)]
+struct ApiKey {
+    key: i16,
+    min_version: i16,
+    max_version: i16,
+}
+
+#[derive(Debug)]
 enum Api {
-    ApiVersions { error_code: ApiError },
+    ApiVersions {
+        error_code: ApiError,
+        api_keys: Vec<ApiKey>,
+        throttle_time_ms: i32,
+    },
 }
 
 impl Api {
@@ -46,8 +43,25 @@ impl Api {
         let mut msg_bytes = BytesMut::new();
 
         match self {
-            Api::ApiVersions { error_code } => {
+            Api::ApiVersions {
+                error_code,
+                api_keys,
+                throttle_time_ms,
+            } => {
                 msg_bytes.put_i16(error_code.code());
+
+                if !api_keys.is_empty() {
+                    // First we add the length of the array
+                    msg_bytes.put_u8(api_keys.len() as u8);
+
+                    for api_key in api_keys {
+                        msg_bytes.put_i16(api_key.key);
+                        msg_bytes.put_i16(api_key.min_version);
+                        msg_bytes.put_i16(api_key.max_version);
+                    }
+                }
+
+                msg_bytes.put_i32(throttle_time_ms);
             }
         };
 
@@ -55,29 +69,60 @@ impl Api {
     }
 }
 
+#[derive(Debug)]
+struct Header {
+    request_api_key: i16,
+    request_api_version: i16,
+    correlation_id: i32,
+}
+
+impl Header {
+    fn encode(req: &Message) -> BytesMut {
+        let mut header_bytes = BytesMut::new();
+
+        header_bytes.put_i32(req.header.correlation_id);
+
+        header_bytes
+    }
+}
+
+#[derive(Debug)]
+struct Message {
+    message_size: i32,
+    header: Header,
+    body: Option<Api>,
+}
+
 impl Message {
     fn encode(req: &Message) -> BytesMut {
         let mut msg_bytes = BytesMut::new();
 
+        let api = if req.header.request_api_version >= 0 && req.header.request_api_version <= 4 {
+            Api::ApiVersions {
+                error_code: ApiError::None,
+                api_keys: vec![ApiKey {
+                    key: 18,
+                    min_version: 0,
+                    max_version: 4,
+                }],
+                throttle_time_ms: 0,
+            }
+        } else {
+            Api::ApiVersions {
+                error_code: ApiError::UnsupportedVersion,
+                api_keys: vec![],
+                throttle_time_ms: 0,
+            }
+        };
+
+        let header_bytes = Header::encode(&req);
+        let body_bytes = api.encode();
+
         // message size
-        msg_bytes.put_i32(2);
+        msg_bytes.put_i32((header_bytes.len() + body_bytes.len()) as i32);
 
-        // header
-        msg_bytes.put_i32(req.header.correlation_id);
-
-        let api_error =
-            if req.header.request_api_version >= 0 && req.header.request_api_version <= 4 {
-                ApiError::None
-            } else {
-                ApiError::UnsupportedVersion
-            };
-
-        let body = Api::ApiVersions {
-            error_code: api_error,
-        }
-        .encode();
-
-        msg_bytes.put(body);
+        msg_bytes.put(header_bytes);
+        msg_bytes.put(body_bytes);
 
         msg_bytes
     }
