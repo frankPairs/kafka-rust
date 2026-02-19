@@ -1,10 +1,15 @@
 #![allow(unused_imports)]
-use std::{io::Write, net::TcpListener};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+};
 
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 #[derive(Debug, Default)]
 struct Header {
+    request_api_key: i16,
+    request_api_version: i16,
     correlation_id: i32,
 }
 
@@ -15,16 +20,34 @@ struct Message {
 }
 
 impl Message {
-    fn encode() -> BytesMut {
+    fn encode(req: &Message) -> BytesMut {
         let mut msg_bytes = BytesMut::new();
 
         // message size
         msg_bytes.put_i32(2);
 
         // header
-        msg_bytes.put_i32(7);
+        msg_bytes.put_i32(req.header.correlation_id);
 
         msg_bytes
+    }
+
+    fn decode(content: &[u8]) -> Message {
+        let mut content_bytes = BytesMut::from(content);
+
+        let message_size = content_bytes.get_i32();
+        let request_api_key = content_bytes.get_i16();
+        let request_api_version = content_bytes.get_i16();
+        let correlation_id = content_bytes.get_i32();
+
+        Message {
+            message_size,
+            header: Header {
+                request_api_key,
+                request_api_version,
+                correlation_id,
+            },
+        }
     }
 }
 
@@ -34,7 +57,26 @@ fn main() -> anyhow::Result<()> {
     for stream in listener.incoming() {
         match stream {
             Ok(mut stream) => {
-                let res = Message::encode();
+                let mut buf = [0; 1024];
+
+                println!("Reading stream...");
+
+                loop {
+                    match stream.read(&mut buf) {
+                        Ok(_) => {
+                            println!("Reading stream completed");
+                            break;
+                        }
+                        Err(err) => {
+                            return Err(anyhow::anyhow!("ERROR: {}", err));
+                        }
+                    }
+                }
+
+                println!("Complete.");
+
+                let req = Message::decode(&buf);
+                let res = Message::encode(&req);
 
                 stream.write_all(&res)?;
             }
