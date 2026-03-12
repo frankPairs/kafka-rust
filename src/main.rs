@@ -1,12 +1,9 @@
-#![allow(unused_imports)]
+use bytes::{Buf, BufMut, BytesMut};
 use std::{
-    arch::x86_64::_mm_shrdi_epi64,
     io::{Read, Write},
     net::TcpListener,
     thread,
 };
-
-use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 #[derive(Debug)]
 enum ApiError {
@@ -24,7 +21,22 @@ impl ApiError {
 }
 
 #[derive(Debug)]
-struct ApiKey {
+enum ApiKey {
+    ApiVersions,
+    DescribeTopicPartitions,
+}
+
+impl ApiKey {
+    fn code(&self) -> i16 {
+        match self {
+            ApiKey::ApiVersions => 18,
+            ApiKey::DescribeTopicPartitions => 75,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ApiKeyVersion {
     key: i16,
     min_version: i16,
     max_version: i16,
@@ -34,7 +46,7 @@ struct ApiKey {
 enum Api {
     ApiVersions {
         error_code: ApiError,
-        api_keys: Vec<ApiKey>,
+        api_keys: Vec<ApiKeyVersion>,
         throttle_time_ms: i32,
     },
 }
@@ -59,10 +71,10 @@ impl Api {
                         msg_bytes.put_i16(api_key.key);
                         msg_bytes.put_i16(api_key.min_version);
                         msg_bytes.put_i16(api_key.max_version);
-                    }
 
-                    // Add tag buffer
-                    msg_bytes.put_u8(0);
+                        // Add tag buffer
+                        msg_bytes.put_u8(0);
+                    }
                 }
 
                 msg_bytes.put_i32(throttle_time_ms);
@@ -107,11 +119,18 @@ impl Message {
         let api = if req.header.request_api_version >= 0 && req.header.request_api_version <= 4 {
             Api::ApiVersions {
                 error_code: ApiError::None,
-                api_keys: vec![ApiKey {
-                    key: 18,
-                    min_version: 0,
-                    max_version: 4,
-                }],
+                api_keys: vec![
+                    ApiKeyVersion {
+                        key: ApiKey::ApiVersions.code(),
+                        min_version: 0,
+                        max_version: 4,
+                    },
+                    ApiKeyVersion {
+                        key: ApiKey::DescribeTopicPartitions.code(),
+                        min_version: 0,
+                        max_version: 0,
+                    },
+                ],
                 throttle_time_ms: 0,
             }
         } else {
@@ -126,7 +145,8 @@ impl Message {
         let body_bytes = api.encode();
 
         // message size
-        msg_bytes.put_i32((header_bytes.len() + body_bytes.len()) as i32);
+        let message_size = (header_bytes.len() + body_bytes.len()) as i32;
+        msg_bytes.put_i32(message_size);
 
         msg_bytes.put(header_bytes);
         msg_bytes.put(body_bytes);
@@ -179,6 +199,14 @@ fn main() -> anyhow::Result<()> {
 
                     let req = Message::decode(&buf);
                     let res = Message::encode(&req);
+
+                    let mut res_display: Vec<String> = Vec::new();
+
+                    for byte in res.iter() {
+                        res_display.push(format!("{:2X}", byte));
+                    }
+
+                    println!("{}", res_display.join(" "));
 
                     stream.write_all(&res).unwrap();
                 });
