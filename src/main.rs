@@ -200,14 +200,6 @@ fn main() -> anyhow::Result<()> {
                     let req = Message::decode(&buf);
                     let res = Message::encode(&req);
 
-                    let mut res_display: Vec<String> = Vec::new();
-
-                    for byte in res.iter() {
-                        res_display.push(format!("{:2X}", byte));
-                    }
-
-                    println!("{}", res_display.join(" "));
-
                     stream.write_all(&res).unwrap();
                 });
             }
